@@ -132,6 +132,14 @@ export function setupImageRain(scene, options = {}) {
         vec4 imgColor = texture2D(imageTex, imgSampleUv);
         if (imgColor.a < 0.05) discard;
 
+        // Source alpha modulates the output, it does not merely gate it. The
+        // silhouettes in world/silhouettes.js are drawn with a soft outer halo,
+        // so treating every texel above the discard threshold as fully lit
+        // would render that halo as a slab of full-brightness code rain instead
+        // of the gentle falloff it is meant to be. Photographs are opaque, so
+        // this is a no-op for the residual self images.
+        float coverage = smoothstep(0.05, 0.6, imgColor.a);
+
         vec3 imgRgb = imgColor.rgb * brightness;
         if (contrastBoost > 0.5) {
           imgRgb = clamp(((imgRgb - 0.5) * 1.5) + 0.5, 0.0, 1.0);
@@ -199,7 +207,7 @@ export function setupImageRain(scene, options = {}) {
           finalAlpha *= 1.0 - smoothstep(0.8, 1.0, modifiedDist) * edgeDissolve;
         }
 
-        finalAlpha *= clamp(age / fadeInDuration, 0.0, 1.0) * fadeOut * intensity;
+        finalAlpha *= coverage * clamp(age / fadeInDuration, 0.0, 1.0) * fadeOut * intensity;
         if (finalAlpha <= 0.01) discard;
 
         gl_FragColor = vec4(finalColor, finalAlpha);
