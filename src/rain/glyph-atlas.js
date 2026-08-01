@@ -1,6 +1,63 @@
 /**
- * Generates an offscreen Canvas Sprite Atlas containing all permutations
- * of the character set and trail styles (gradients and glows).
+ * glyph-atlas.js
+ *
+ * Generates an offscreen Canvas sprite atlas containing every permutation of
+ * (character x trail depth).
+ *
+ * The atlas is deliberately rendered in GREYSCALE (white glyphs, varying alpha
+ * + bloom). All colour is applied at draw time in the fragment shader, which
+ * lets the whole world be re-tinted at runtime — green (Matrix), red (Smith
+ * infection), cold blue (bullet time) or near-black (the Construct) — without
+ * ever rebuilding the texture.
+ *
+ * The alpha ramp is modelled on the 1999 film's title-sequence rain rather than
+ * a naive linear fade: a blown-out head, two or three near-full-bright glyphs
+ * behind it, then a long low-energy phosphor decay that never quite reaches
+ * zero until the very tail.
+ */
+
+/**
+ * Film-accurate brightness ramp for a glyph at depth `j` in a trail of length `n`.
+ * @param {number} j Depth index (0 = leading head glyph)
+ * @param {number} n Total trail length
+ * @returns {number} Alpha in the range 0..1
+ */
+export function trailRamp(j, n) {
+  if (j === 0) return 1.0;                       // the head: blown out
+  const t = j / (n - 1);                          // 0..1 along the tail
+  if (j <= 2) return 0.92 - j * 0.06;             // hot shoulder right behind the head
+  // Long phosphor decay. pow() > 1 keeps the mid-tail dim, the way film stock
+  // crushes the greens, instead of the flat linear gradient of a naive fade.
+  const decay = Math.pow(1.0 - t, 2.4);
+  return Math.max(0.0, decay * 0.7);
+}
+
+/**
+ * Glow radius for a glyph at depth `j`. Only the first few glyphs bloom;
+ * the rest are flat so the tail stays crisp and readable.
+ * @param {number} j Depth index
+ * @param {number} n Total trail length
+ * @param {number} maxBlur Maximum shadow blur in px
+ * @returns {number} Blur radius in px
+ */
+function trailGlow(j, n, maxBlur) {
+  if (j === 0) return maxBlur * 1.8;
+  const t = j / (n - 1);
+  if (t > 0.35) return 0;
+  return maxBlur * Math.pow(1.0 - t / 0.35, 2.5);
+}
+
+/**
+ * Builds the greyscale glyph atlas.
+ *
+ * @param {string[]|{type:'image',length:number,src:string}} charSet Glyph source
+ * @param {number} cellWidth  Atlas cell width in px
+ * @param {number} cellHeight Atlas cell height in px
+ * @param {number} fontSize   Font size used for text charsets
+ * @param {number} trailLength Number of depth rows to bake
+ * @param {number} maxGlowBlur Maximum glow radius in px
+ * @param {Function|null} onUpdate Called once an image charset finishes loading
+ * @returns {{atlasCanvas: HTMLCanvasElement, getSourceCoords: Function}}
  */
 export function createGlyphAtlas(
   charSet,
@@ -8,118 +65,75 @@ export function createGlyphAtlas(
   cellHeight,
   fontSize,
   trailLength,
-  headColor,
-  startColor,
-  endColor,
-  glowColor,
   maxGlowBlur,
-  onUpdate = null // callback for when image finishes loading
+  onUpdate = null
 ) {
   const canvas = document.createElement('canvas');
   const isImageMode = charSet && charSet.type === 'image';
-  const charLength = isImageMode ? charSet.length : charSet.length;
+  const charLength = charSet.length;
 
   // Dimensions: X axis = characters, Y axis = trail depth
   canvas.width = charLength * cellWidth;
   canvas.height = trailLength * cellHeight;
-  const ctx = canvas.getContext('2d', { alpha: true }); // Must have alpha for transparent background
-
-  const hexToRgba = (hex) => {
-    if (hex.startsWith('#')) hex = hex.slice(1);
-    const r = parseInt(hex.slice(0, 2), 16) || 255;
-    const g = parseInt(hex.slice(2, 4), 16) || 255;
-    const b = parseInt(hex.slice(4, 6), 16) || 255;
-    const a = hex.length > 6 ? (parseInt(hex.slice(6, 8), 16) / 255) : 1;
-    return { r, g, b, a };
-  };
-
-  const headRgba = hexToRgba(headColor);
+  const ctx = canvas.getContext('2d', { alpha: true });
 
   const drawAtlas = (baseImage = null) => {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
+
     let imgData = null;
     let tempCanvas = null;
     let tempCtx = null;
-    
+
     if (isImageMode && baseImage) {
       tempCanvas = document.createElement('canvas');
       tempCanvas.width = canvas.width;
       tempCanvas.height = cellHeight;
       tempCtx = tempCanvas.getContext('2d', { willReadFrequently: true });
-      tempCtx.drawImage(baseImage, 0, 0, baseImage.width, baseImage.height, 0, 0, charLength * cellWidth, cellHeight);
+      tempCtx.drawImage(
+        baseImage,
+        0, 0, baseImage.width, baseImage.height,
+        0, 0, charLength * cellWidth, cellHeight
+      );
       imgData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
     }
 
-    // Configure text styling
     if (!isImageMode) {
       ctx.font = `${fontSize}px monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
     }
 
-    // Pre-render every combination
     for (let j = 0; j < trailLength; j++) {
-      // 1. Calculate color and glow for this trail depth
-      let shadowBlur;
-      let targetColor;
+      const alpha = trailRamp(j, trailLength);
+      ctx.shadowColor = '#ffffff';
+      ctx.shadowBlur = trailGlow(j, trailLength, maxGlowBlur);
 
-      if (j === 0) {
-        targetColor = headRgba;
-        shadowBlur = maxGlowBlur * 1.5;
-      } else {
-        const ratio = j / trailLength;
-        const r = Math.round(startColor.r + (endColor.r - startColor.r) * ratio);
-        const g = Math.round(startColor.g + (endColor.g - startColor.g) * ratio);
-        const b = Math.round(startColor.b + (endColor.b - startColor.b) * ratio);
-        const a = startColor.a + (endColor.a - startColor.a) * ratio;
-        targetColor = { r, g, b, a };
-        
-        let glowRatio = 0;
-        if (ratio < 0.5) {
-          const halfRatio = ratio * 2.0; 
-          glowRatio = Math.pow(1.0 - halfRatio, 3.0); 
-        }
-        shadowBlur = maxGlowBlur * glowRatio;
-      }
-
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = shadowBlur;
-
-      // 2. Render each character
       if (isImageMode && imgData) {
         const rowData = tempCtx.createImageData(tempCanvas.width, tempCanvas.height);
-        
+
         for (let p = 0; p < imgData.data.length; p += 4) {
-          const origR = imgData.data[p];
-          const origG = imgData.data[p+1];
-          const origB = imgData.data[p+2];
-          
-          // Image is black on white. Darker = more opaque character.
-          const brightness = (origR + origG + origB) / 3;
-          const alphaFactor = Math.max(0, 1.0 - (brightness / 255.0));
-          
-          if (alphaFactor > 0.05) {
-            rowData.data[p] = targetColor.r;
-            rowData.data[p+1] = targetColor.g;
-            rowData.data[p+2] = targetColor.b;
-            rowData.data[p+3] = Math.floor(targetColor.a * 255 * alphaFactor);
+          // Source sheet is black glyphs on white: darker pixel = more glyph.
+          const brightness = (imgData.data[p] + imgData.data[p + 1] + imgData.data[p + 2]) / 3;
+          const coverage = Math.max(0, 1.0 - brightness / 255.0);
+
+          if (coverage > 0.04) {
+            rowData.data[p] = 255;
+            rowData.data[p + 1] = 255;
+            rowData.data[p + 2] = 255;
+            rowData.data[p + 3] = Math.floor(alpha * 255 * coverage);
           } else {
-            rowData.data[p+3] = 0;
+            rowData.data[p + 3] = 0;
           }
         }
-        
+
         tempCtx.putImageData(rowData, 0, 0);
         ctx.drawImage(tempCanvas, 0, j * cellHeight);
-
       } else if (!isImageMode) {
-        ctx.fillStyle = `rgba(${targetColor.r}, ${targetColor.g}, ${targetColor.b}, ${targetColor.a})`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
         for (let i = 0; i < charLength; i++) {
-          const char = charSet[i];
-          // Coordinates point to the exact center of the cell
-          const x = i * cellWidth + (cellWidth / 2) + 2;
-          const y = j * cellHeight + (cellHeight / 2) + 2;
-          ctx.fillText(char, x, y);
+          const x = i * cellWidth + cellWidth / 2 + 2;
+          const y = j * cellHeight + cellHeight / 2 + 2;
+          ctx.fillText(charSet[i], x, y);
         }
       }
     }
@@ -137,13 +151,16 @@ export function createGlyphAtlas(
     drawAtlas();
   }
 
-  // Returns the source x and y coordinates for a specific char and trail index
-  const getSourceCoords = (charIndex, trailIndex) => {
-    return {
-      sx: charIndex * cellWidth,
-      sy: trailIndex * cellHeight
-    };
-  };
+  /**
+   * Source coordinates of a specific (char, depth) cell.
+   * @param {number} charIndex
+   * @param {number} trailIndex
+   * @returns {{sx:number, sy:number}}
+   */
+  const getSourceCoords = (charIndex, trailIndex) => ({
+    sx: charIndex * cellWidth,
+    sy: trailIndex * cellHeight
+  });
 
   return { atlasCanvas: canvas, getSourceCoords };
 }

@@ -1,18 +1,19 @@
-# Matrix Rain (using Three.js)
+# Enter The Matrix (using Three.js)
+
 <p>
-  <a href="https://anshs.github.io/matrix-rain/">
+  <a href="https://zephyrsai.github.io/enter-the-matrix/">
     <img src="https://img.shields.io/badge/▶_Live_Demo-00FF66?style=for-the-badge&labelColor=003311&color=00FF66" alt="Live Demo" />
   </a>
   &nbsp;
-  <a href="https://anshs.github.io/matrix-rain/3d-navigation-only/">
+  <a href="https://zephyrsai.github.io/enter-the-matrix/3d-navigation-only/">
     <img src="https://img.shields.io/badge/3D_with_Navigation-22272e?style=for-the-badge&labelColor=1b1f23&color=adbac7" alt="3D with Navigation" />
   </a>
   &nbsp;
-  <a href="https://anshs.github.io/matrix-rain/3d/">
+  <a href="https://zephyrsai.github.io/enter-the-matrix/3d/">
     <img src="https://img.shields.io/badge/3D_Parallax_Rain-22272e?style=for-the-badge&labelColor=1b1f23&color=adbac7" alt="3D Parallax Rain" />
   </a>
   &nbsp;
-  <a href="https://anshs.github.io/matrix-rain/2d/">
+  <a href="https://zephyrsai.github.io/enter-the-matrix/2d/">
     <img src="https://img.shields.io/badge/2D_Rain-22272e?style=for-the-badge&labelColor=1b1f23&color=adbac7" alt="2D Rain" />
   </a>
   &nbsp;
@@ -21,128 +22,179 @@
   </a>
 </p>
 
+> Built on [anshs/matrix-rain](https://github.com/anshs/matrix-rain) by
+> [Anshul](https://anshulsharma.org/). Milestones 1 to 4 (the 2D rain, the
+> InstancedMesh 3D rain, the FPS camera and the image-encoded rain) are his
+> work. Milestone 5, everything under `src/fx`, `src/world`, `src/audio`,
+> `src/ui` and `src/core`, is this repo's addition.
+
 ![There is no Spoon](public/matrix-rain-cover.webp)
 
+> "What is real? How do you define real?" — Morpheus, The Matrix
 
->“What is real? How do you define real?” — Morpheus, The Matrix
+An "almost" faithful reproduction of the iconic Matrix code rain, built with
+vanilla JS and Three.js — and then extended into a place you can be inside.
 
-An "almost" faithful reproduction of the iconic Matrix "code rain" built with vanilla JS and Three.js. AI used only for learning and scaffolding the project, rest of the code written manually. I also journal my learning process [on my blog](https://anshulsharma.org/posts/matrix-rain/). A passion project of mine that I wanted to do since I was 14.
+You wake up to a trace program and four typed lines. You take a pill. The screen
+blows out and you are flying through the code, on a CRT that curves, hums and
+occasionally drops a scanline. The ideas the film is built on are in there with
+you as objects made out of the rain itself: a spoon that bends the code around
+it, a white rabbit that runs ahead of you, a cat you see twice, two pills, an
+Agent that copies itself, and a ringing hardline that is the only way out.
+
+The original was Anshul's passion project since he was 14, and he journals the
+process [on his blog](https://anshulsharma.org/posts/matrix-rain/). The devlog
+entries for milestones 1 to 4 are his, in his voice; milestone 5's entries are
+written the same way to keep the record continuous.
+
+---
+
+## Controls
+
+| | |
+|---|---|
+| **Click** | take control (pointer lock) |
+| **W A S D** | fly · **Space / Shift** up / down |
+| **Hold E** | bend the code around your gaze |
+| **Hold Q** *or* right-click | bullet time |
+| **Click** (in world) | strike the code — expanding shockwave |
+| **1 – 8** | summon a concept |
+| **V** | déjà vu · **C** the Construct |
+| **`** | operator console · **H** hide HUD |
+| **M** mute · **F** fullscreen · **~** stats · **G** god camera |
+| **Mobile** | left half flies, right half looks, two fingers dilate time, long press hides the HUD, double tap for fullscreen |
+
+Everything is also reachable from the concept rail along the bottom of the
+screen, or from the console — type `help`.
+
+## The concepts, and what each one does to the world
+
+| Concept | Effect |
+|---|---|
+| **The spoon** | the rain physically bends around it |
+| **The white rabbit** | drifts away from you; follow it and a door appears |
+| **Déjà vu** | records 2.4s of your camera path and replays it twice — you are not driving |
+| **The red pill** | density up, and a residual self image is projected into the code |
+| **The blue pill** | everything thins out and calms down |
+| **The Agent** | the world turns red, the trace program starts, and it replicates |
+| **The door** | the choice — produces the two pills |
+| **The hardline** | rings, then disconnects you; the picture collapses to a scanline and the story starts again |
+
+Let the trace program finish and the Agents will find you. There is a way out.
 
 ## Project Goals
-- Stay true to original aesthetic as much as possible and only later experiment with new variations
-- Highly performant across most modern desktop and mobile browsers. I would like to support 99% of the active browsers. Use GPU when available.
-- Learn vector math, specially for 3D (I know, I know... 3blue1brown exists for a reason and there is AI. But still...)
-- It has been solved (see [rezmason](https://github.com/Rezmason/matrix)), so I would like to give it a new twist at the end.
+
+- Stay true to the original aesthetic as much as possible, then experiment
+- Highly performant across most modern desktop and mobile browsers. Target p99.
+  Use the GPU where available.
+- Learn vector math, especially for 3D
+- It has been solved (see [rezmason](https://github.com/Rezmason/matrix)), so
+  give it a new twist at the end — here, that twist is putting the *ideas* of
+  the film inside the rain rather than only the rain itself
 
 ## Tech Stack
-- **Three.js** (r170+) - 3D rendering library
-- **Vite** (8+) - Frontend tooling and development server
-- **Vanilla JS** - Core logic implemented without frameworks like React or Vue
-- **Target:** Most modern desktop and mobile browsers (Chrome, Firefox, Safari)
-- **Deployment:** Static build suitable for GitHub Pages or Cloudflare Pages
+
+- **Three.js** (r170+) — 3D rendering, plus `examples/jsm` post-processing
+- **Vite** (8+) — dev server and build
+- **Vanilla JS** — no React, Vue or any framework
+- **Web Audio** — the score is generated in code; no audio files ship
+- **Canvas2D** — every concept silhouette is drawn procedurally; no art assets
+- **Deployment:** static build, GitHub Pages or Cloudflare Pages
 
 ## Milestones
-- [x] **Milestone 1:** CanvasTexture 2D rain on a flat plane 
+
+- [x] **Milestone 1:** CanvasTexture 2D rain on a flat plane
 - [x] **Milestone 2:** InstancedMesh true 3D rain columns
-- [x] **Milestone 3:** Interaction and movement using a first-person WASD + mouse-look camera + Glich in the Matrix 
-- [x] **Milestone 4:** Display an image encoded in a dense shower of code rain
+- [x] **Milestone 3:** First-person WASD + mouse-look camera, and a glitch in the Matrix
+- [x] **Milestone 4:** An image encoded in a dense shower of code rain
+- [x] **Milestone 5:** Enter The Matrix — CRT post chain, entry sequence and the
+      choice, the concepts as in-world objects, generative score, operator console
 
 ## TODO
-- Browser check: Ensure compatability with p99 browsers
-- Explore and learn vector math
-- Encode images and cryptic messages in code
 
-## Architecture & Code Style (with heavy help from AI coding agent)
-- Modular architecture with logic broken down under `src/` as appropriate.
-- State is passed explicitly; no global variables.
-- Main animation loop is strictly handled in `main.js`.
-- Performance-conscious object creation (e.g., geometries and materials are mutated each frame instead of recreated, avoiding `new THREE.Vector3()` in requestAnimationFrame).
-- Strict ES Modules usage (import/export).
-- Using AI for creating documentation via JSDoc, github commits, and taking notes that I refer later for writing my blogposts.
-
-## Inspiration and Lots of Learning from the OG "Architect" - [rezmason](https://github.com/Rezmason/matrix). This is the most complete bible on the Matrix digital code rain.
+- Browser check: compatibility across p99 browsers
+- Real-device mobile testing
+- Give the photographic portraits the same halo treatment as the silhouettes
 
 ---
 
-## Matrix Rain 3D: Architecture & Function Cheat Sheet
+## Architecture
 
-This document breaks down how the 3D Matrix Rain is built, detailing what each function does and how they interact to render the final infinite scene.
-
-### Core Flow Chart
-
-The application follows a standard game loop architecture: Initialization first, followed by a continuous Render/Update loop.
-
-```mermaid
-graph TD
-    subgraph Initialization [1. Initialization Phase]
-        M[main.js] -->|Calls| SFC[setupFPSCamera]
-        M -->|Calls| SR[setupRain3D]
-        SR -->|Calls| CGA[createGlyphAtlas]
-        SR -->|Creates| T[Trail Instances]
-    end
-
-    subgraph GameLoop [2. Render / Update Loop]
-        A[animate in main.js] -->|Calls| UFC[updateFPSCamera]
-        A -->|Calls| UR[updateRain]
-        A -->|Occasionally Calls| spawnRandomImage
-        spawnRandomImage -->|Calls| SIR[setupImageRain]
-        A -->|Calls| ImageUpdate[imageObj.update]
-        UR -->|Calls| TU[Trail.update]
-        UR -->|Calls| GCI[getCharIndex]
-    end
-
-    Initialization --> GameLoop
+```
+src/
+  main.js              orchestrator — scene, wiring, and the only animation loop
+  core/world.js        the shared mutable "reality": phase, palettes, time
+                       dilation, glitch energy, bend field, trace program
+  fx/
+    post.js            EffectComposer chain
+    crt-shader.js      the CRT: curvature, scanlines, mask, aberration, grade
+  rain/
+    matrix-3d.js       InstancedMesh rain, bend field, runtime palettes
+    glyph-atlas.js     greyscale glyph atlas + the film's brightness ramp
+    image-rain.js      renders any image (or canvas) out of falling code
+    characters.js      glyph sets
+    trails.js          a falling column of drops
+  world/
+    silhouettes.js     procedurally drawn Canvas2D concept shapes
+    artifacts.js       the concepts, their placement, and their effects
+  audio/score.js       generative score — MIDI note numbers into Web Audio
+  ui/
+    enter.js           boot, trace, the four lines, the choice
+    terminal.js        operator console
+    hud.js             telemetry, trace program, subtitles, concept rail
+  utils/               camera, viewport, FPS, debug helpers
 ```
 
----
+State is passed explicitly — `world` is created once in `main.js` and handed to
+whoever needs it. Geometries and materials are created once and mutated; no
+allocations inside `requestAnimationFrame`.
 
-### 1. The Entry Point: `main.js`
+### How the look is built
 
-This file is the nervous system of the application. It creates the Three.js scene, renderer, and cameras, and orchestrates the animation loop.
+The film's rain was shot on a monitor, filmed, and colour timed, so the post
+chain reproduces that chain rather than trying to fake the end result:
 
-*   `animate(now)`: The continuous game loop powered by `requestAnimationFrame`. This function fires roughly 60-144 times a second. It delegates updates to all the moving parts of the system by calling their respective `update` functions.
-*   `toggleFullscreen()`, `toggleHUD()`: Simple UI helpers bound to keyboard keys and mobile gestures.
+```
+RenderPass → UnrealBloomPass → OutputPass → CRTShader (renderToScreen)
+```
 
----
+The glyph atlas is **greyscale**; all colour lives in the fragment shader behind
+three uniforms. That is what lets the entire world be re-graded at runtime —
+green normally, cold cyan in bullet time, red under an Agent infection, and dark
+code on white inside the Construct (where the material also switches from
+additive to alpha blending, since additive erases itself against white).
 
-### 2. The Rain System: `src/rain/matrix-3d.js`
+Two hard-won details are written up in
+[`devlog/devlog_milestone_5.md`](devlog/devlog_milestone_5.md): why three's
+`AfterimagePass` had to be removed, and why the bloom *threshold* matters far
+more than its strength.
 
-This is the most complex file in the project. It handles the GPU instantiation and the "Sparse Instance Pool" logic.
+### The score
 
-*   **`setupRain3D(scene, initialCamera)`**: The initializer. 
-    *   **What it does**: It builds a custom texture atlas using `createGlyphAtlas`. It then creates the `THREE.InstancedMesh` (the massive pool of clones) and heavily injects custom WebGL shader code (`material.onBeforeCompile`) to achieve the Y-Axis Billboarding effect.
-    *   **What it returns**: It returns an object containing an `update` function (which gets assigned to `updateRain` in `main.js`) and a `resize` function.
-*   **`spawnTrail(index, cameraPos)`** *(internal)*: 
-    *   **What it does**: Drops a new rain "trail" into the world. It calculates a random position near the camera, a random falling speed, and a trail length. If the trail falls below the camera's view, this function is called again to "teleport" it back up.
-*   **`getCharIndex(cx, cy, cz)`** *(internal)*: 
-    *   **What it does**: The mathematical brain for stable characters. Instead of storing random characters in an enormous array, it takes a physical 3D world coordinate and mathematically hashes it into a specific character index from the texture atlas. 
-    *   **Glitch logic**: It also uses the global time to make ~20% of the grid "glitch" and flip to a new character randomly.
-*   **`update(deltaTime, camera)`** *(returned to main)*: 
-    *   **What it does**: The engine room. Every frame, it checks every trail. If a trail is inside the camera's view frustum, it calculates where the trail's trailing characters should physically exist in 3D space, snaps those positions to a mathematical grid, and updates the `InstancedMesh` GPU buffers so they render.
+`src/audio/score.js` ships no audio. A 25 ms lookahead scheduler drives MIDI
+note numbers into Web Audio voices — detuned saw pad, plucked square arp, sine
+sub bass, two-operator FM bells, filtered noise — through a convolver whose
+impulse response is generated at runtime from decaying noise. A natural minor
+i–VI–iv–V that never resolves, with a Phrygian ♭2 leaned on for unease. Seven
+moods, cross-faded from world state: bullet time drops the tempo to 42 BPM and
+detunes everything down; an infection pushes the mix through a waveshaper and
+raises the chance of a tritone stab.
 
----
+Press **M**, or type `mute`, if you would rather have silence.
 
-### 3. The Image Spawner (Ghost Images): `src/rain/image-rain.js`
+## Live tuning
 
-This module is responsible for rendering recognizable images entirely out of falling Matrix rain particles.
+`window.__matrix` exposes `{ world, post, renderer, scene, camera, score }`, so
+the look can be dialled in from the console without a reload:
 
-*   **`setupImageRain(scene, options)`**: 
-    *   **What it does**: Takes an image URL, analyzes its pixel data on a hidden 2D canvas, and builds a dedicated `THREE.InstancedMesh` where each instance represents a pixel/character of the image. It uses a custom shader that maps the image's original colors to the matrix characters, applying brightness, contrast boosts, and an organic fade-in effect.
-    *   **What it returns**: Returns the `mesh` object (to be placed in the world), an `update(deltaTime)` function (to animate the rain falling down the image), and a `dispose` function to free up WebGL memory when the image is culled.
-*   **Dynamic Spawning (in `main.js`)**: The main animation loop occasionally triggers `spawnRandomImage()`. This function picks a random image from an array (Neo, Morpheus, Trinity, etc.), calculates a clear position ahead of the camera, and spawns the image mesh. It also manages Frustum Culling to cleanly destroy image instances once they fall behind the camera.
+```js
+__matrix.post.crt.uCurvature.value = 0.14   // full fishbowl
+__matrix.post.bloom.threshold = 0.4         // more of the tail blooms
+__matrix.world.targetDensity = 1.8          // wall of code
+```
 
----
+## Credits
 
-### 4. Support Functions
-
-#### `src/utils/fps-camera.js`
-Handles the First Person movement (zero-gravity flying).
-*   **`setupFPSCamera(camera, domElement)`**: Initializes the `THREE.Euler` rotation variables and hooks up the browser's Pointer Lock API so that mouse movements translate into pitch and yaw. It also tracks W/A/S/D and Space/Shift key presses.
-*   **`updateFPSCamera(deltaTime, camera)`**: Called every frame. It translates the camera forward, backward, left, right, up, or down along the camera's *local* axes based on which keys are currently held down.
-
-#### `src/rain/glyph-atlas.js`
-*   **`createGlyphAtlas(...)`**: A pure 2D Canvas utility. Before Three.js even renders a 3D frame, this function draws every single Matrix character in varying states of brightness (from glowing green to completely faded) onto a hidden 2D canvas. This canvas is then converted into a texture map and fed to the GPU, allowing the 3D planes to simply "look up" the character they need.
-
-### `src/rain/trails.js`
-*   **`class Trail`**: A very simple data structure holding a `position`, `direction`, `speed`, and `length`. 
-*   **`Trail.update(deltaTime)`**: Merely advances the trail's invisible "head" downward based on its speed. The `matrix-3d.js` script handles drawing the visual tail behind this head.
+Inspiration and a great deal of learning from the OG "Architect",
+[rezmason](https://github.com/Rezmason/matrix) — the most complete bible on the
+Matrix digital code rain.

@@ -3,37 +3,153 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="description"
+    content="An interactive Matrix — fly through the code rain and meet the ideas the film is built on: the spoon, the white rabbit, déjà vu, the two pills, the Agents, the hardline." />
   <link rel="icon" type="image/png" href="/favicon.png" />
-  <title>Matrix Rain</title>
+  <title>ENTER THE MATRIX</title>
   <style>
-    body { background-color: #000; }
+    html, body { background: #000; margin: 0; }
   </style>
 </head>
 
 <body>
-  <script type="module" src="/src/main.js"></script>
+  <!-- ========== CRT GLASS ========== -->
+  <div id="crt-glass" aria-hidden="true"></div>
 
-  <footer class="footer"
-    title="Desktop: Press 'H' to toggle distractions. Press 'F' for full screen. | Mobile: Long Press to toggle distractions. Double Tap for full screen.">
-    Created by <a href="https://anshulsharma.org/" target="_blank" rel="noopener noreferrer">Anshul</a> | <a
-      href="https://anshulsharma.org/posts/matrix-rain/" target="_blank" rel="noopener noreferrer"
-      id="devlog-link-footer">Devlog</a> | <a href="#" id="help-toggle">About [?]</a>
+  <!-- ========== HEADS-UP DISPLAY ========== -->
+  <div id="hud" class="hud is-hidden">
+    <div id="crosshair" class="crosshair" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+    </div>
+
+    <div class="hud-panel hud-tl">
+      <div class="hud-title">NEBUCHADNEZZAR // OPERATOR</div>
+      <div id="hud-status" class="hud-rows"></div>
+    </div>
+
+    <div class="hud-panel hud-tr">
+      <div class="hud-title">SYSTEM</div>
+      <div id="hud-system" class="hud-rows"></div>
+      <div id="trace-block" class="trace is-idle">
+        <div class="trace-label">TRACE PROGRAM</div>
+        <div class="trace-bar"><i id="trace-fill"></i></div>
+        <div id="trace-readout" class="trace-readout">STANDBY</div>
+      </div>
+    </div>
+
+    <div class="hud-panel hud-bl">
+      <div id="hud-log" class="hud-log"></div>
+    </div>
+
+    <div id="subtitle" class="subtitle">
+      <div id="subtitle-title" class="subtitle-title"></div>
+      <div id="subtitle-line" class="subtitle-line"></div>
+    </div>
+
+    <div id="concept-bar" class="concept-bar"></div>
+
+    <div class="hud-hint" id="hud-hint">
+      <b>`</b> console &nbsp;·&nbsp; <b>WASD</b> fly &nbsp;·&nbsp; hold <b>Q</b> bullet time &nbsp;·&nbsp; hold <b>E</b> bend
+      &nbsp;·&nbsp; <b>V</b> déjà vu &nbsp;·&nbsp; <b>C</b> construct &nbsp;·&nbsp; <b>1–8</b> concepts
+    </div>
+  </div>
+
+  <!-- ========== ENTRY SEQUENCE ========== -->
+  <div id="enter" class="enter">
+    <div class="enter-inner">
+      <pre id="enter-scroll" class="enter-scroll"></pre>
+
+      <div id="enter-choice" class="choice is-hidden">
+        <div class="choice-title">THIS IS YOUR LAST CHANCE.</div>
+        <div class="choice-sub">After this, there is no turning back.</div>
+        <div class="choice-pills">
+          <button id="pill-blue" class="pill pill-blue">
+            <span class="pill-cap" aria-hidden="true"></span>
+            <span class="pill-name">BLUE PILL</span>
+            <span class="pill-desc">The story ends. You wake up and believe whatever you want to believe.</span>
+          </button>
+          <button id="pill-red" class="pill pill-red">
+            <span class="pill-cap" aria-hidden="true"></span>
+            <span class="pill-name">RED PILL</span>
+            <span class="pill-desc">You stay in Wonderland, and I show you how deep the rabbit hole goes.</span>
+          </button>
+        </div>
+        <div class="choice-note">Remember: all I'm offering is the truth. Nothing more.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== OPERATOR CONSOLE ========== -->
+  <div id="terminal" class="terminal is-hidden">
+    <div class="terminal-bar">
+      <span class="terminal-dot" aria-hidden="true"></span>
+      OPERATOR CONSOLE — /dev/matrix &nbsp;·&nbsp; type <b>help</b> &nbsp;·&nbsp; <b>ESC</b> to close
+    </div>
+    <div id="term-output" class="terminal-output" role="log" aria-live="polite"></div>
+    <label class="terminal-input" for="term-input">
+      <span class="terminal-prompt">operator&gt;</span>
+      <input id="term-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+        aria-label="Operator console input" />
+    </label>
+  </div>
+
+  <!-- ========== FOOTER ========== -->
+  <footer class="footer">
+    Original by <a href="https://anshulsharma.org/" target="_blank" rel="noopener noreferrer">Anshul</a>
+    &nbsp;|&nbsp; <a href="https://github.com/ZephyrSai/enter-the-matrix" target="_blank"
+      rel="noopener noreferrer">Source</a>
+    &nbsp;|&nbsp; <a href="https://anshulsharma.org/posts/matrix-rain/" target="_blank" rel="noopener noreferrer"
+      id="devlog-link-footer">Devlog</a>
+    &nbsp;|&nbsp; <a href="#" id="help-toggle">About [?]</a>
   </footer>
 
-  <!-- Help Modal -->
-  <div id="help-modal" class="help-modal hidden">
+  <!-- ========== ABOUT ========== -->
+  <div id="help-modal" class="help-modal is-hidden">
     <div class="help-modal-content">
-      <h2 class="help-modal-title">Matrix Rain</h2>
-      <p>The iconic "code rain" from the Matrix.</p>
-      <p><b>Desktop:</b> Click to look around. Use WASD to fly. Press "H" to toggle HUD. Press "F" for full screen.</p>
-      <p><b>Mobile:</b> Drag left side to fly, swipe right side to look. Long Press to toggle HUD. Double Tap for full
-        screen.</p>
+      <h2 class="help-modal-title">Enter The Matrix</h2>
+      <p class="help-lede">A fly-through of the code rain, with the ideas the film is built on placed inside it as
+        objects made of code.</p>
+
+      <div class="help-grid">
+        <div>
+          <h3>Move</h3>
+          <ul>
+            <li><b>Click</b> — take control (pointer lock)</li>
+            <li><b>W A S D</b> — fly</li>
+            <li><b>Space / Shift</b> — up / down</li>
+            <li><b>Mobile</b> — left half flies, right half looks</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Bend</h3>
+          <ul>
+            <li><b>Hold E</b> — bend the code around your gaze</li>
+            <li><b>Hold Q</b> / right-click — bullet time</li>
+            <li><b>Click</b> — strike the code, send a shockwave</li>
+            <li><b>Two fingers</b> — bullet time on mobile</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Load</h3>
+          <ul>
+            <li><b>1–8</b> — summon a concept</li>
+            <li><b>V</b> déjà vu &nbsp;·&nbsp; <b>C</b> the Construct</li>
+            <li><b>`</b> console &nbsp;·&nbsp; <b>H</b> hide HUD</li>
+            <li><b>M</b> mute &nbsp;·&nbsp; <b>F</b> fullscreen &nbsp;·&nbsp; <b>~</b> stats</li>
+          </ul>
+        </div>
+      </div>
+
+      <p class="help-foot">Try <code>help</code> in the console, or tap a concept along the bottom of the screen.</p>
       <p><a href="https://anshulsharma.org/posts/matrix-rain/" target="_blank" rel="noopener noreferrer"
-          id="devlog-link-modal">Read the Devlog</a></p>
+          id="devlog-link-modal">Read the devlog</a></p>
       <button id="help-modal-close" class="help-modal-close">Got it [ESC]</button>
     </div>
   </div>
+
+  <script type="module" src="/src/main.js"></script>
 </body>
 
 </html>

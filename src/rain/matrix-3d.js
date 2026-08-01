@@ -1,33 +1,52 @@
 import * as THREE from 'three';
-import { getAspect } from '../utils/viewport.js';
 import { ACTIVE_CHARSET } from './characters.js';
 import { createGlyphAtlas } from './glyph-atlas.js';
 import { Trail } from './trails.js';
 
-// Configuration
+/**
+ * matrix-3d.js
+ *
+ * The code rain itself — a single InstancedMesh of billboarded glyph quads fed
+ * from a sparse pool of falling trails.
+ *
+ * Three things changed in the revamp:
+ *
+ *  1. Colour moved off the texture and into the shader, so the whole world can
+ *     be re-graded at runtime (green -> red under Agent infection, dark-on-white
+ *     inside the Construct, cold blue in bullet time).
+ *  2. A world-space *bend field* now displaces instances in the vertex shader.
+ *     That is the "there is no spoon" mechanic: the code physically yields
+ *     around whatever the player is looking at.
+ *  3. Density roughly doubled, because the film's rain is a wall, not a drizzle.
+ */
+
+// Atlas / glyph configuration
 const FONT_SIZE = 32;
 const TRAIL_LENGTH = 30;
-const TRAIL_HEAD_COLOR = '#fcf37fff'; // More yellowish neon green
-const TRAIL_START_COLOR = { r: 50, g: 255, b: 0, a: 1 };
-const TRAIL_END_COLOR = { r: 0, g: 64, b: 0, a: 0 };
-const GLOW_COLOR = '#0F0';
 const GLOW_MAX_BLUR = 5;
 
-// Rain behavior configuration
-const MIN_SPEED = 10;
-const MAX_SPEED = 25;
-const MIN_CAMERA_DISTANCE = 5.0; // Prevent characters from getting too close/big
+// Rain behaviour
+const MIN_SPEED = 9;
+const MAX_SPEED = 26;
+const MIN_CAMERA_DISTANCE = 5.0; // stop glyphs from smearing across the lens
 
-// Grid configuration
+// Grid
 const CHAR_WIDTH = 1.0;
 const CHAR_HEIGHT = 1.0;
 const SPACING_Z = 1.0;
 
-const NUM_TRAILS = 500;
-const MAX_INSTANCES = NUM_TRAILS * 60; // Enough buffer for multiple drops per column
-const SPAWN_RANGE = 250; // How far around the camera trails spawn
+const NUM_TRAILS = 900;
+const MAX_INSTANCES = 62000;
+const SPAWN_RANGE = 250;
 
-export function setupRain3D(scene, initialCamera) {
+/**
+ * Builds the 3D rain.
+ * @param {THREE.Scene} scene
+ * @param {THREE.Camera} initialCamera
+ * @param {Object} world Shared world state (see core/world.js)
+ * @returns {{update:Function, resize:Function, getMesh:Function, setDensity:Function}}
+ */
+export function setupRain3D(scene, initialCamera, world) {
   const atlasCellWidth = FONT_SIZE + GLOW_MAX_BLUR * 2 + 4;
   const atlasCellHeight = FONT_SIZE + GLOW_MAX_BLUR * 2 + 4;
 
@@ -38,10 +57,6 @@ export function setupRain3D(scene, initialCamera) {
     atlasCellHeight,
     FONT_SIZE,
     TRAIL_LENGTH,
-    TRAIL_HEAD_COLOR,
-    TRAIL_START_COLOR,
-    TRAIL_END_COLOR,
-    GLOW_COLOR,
     GLOW_MAX_BLUR,
     () => { if (texture) texture.needsUpdate = true; }
   );
@@ -60,14 +75,48 @@ export function setupRain3D(scene, initialCamera) {
     blending: THREE.AdditiveBlending
   });
 
+  // Uniforms shared with the injected shader chunks. Captured here so the
+  // animation loop can push world state straight at the GPU.
+  const rainUniforms = {
+    atlasCells:    { value: new THREE.Vector2(ACTIVE_CHARSET.length, TRAIL_LENGTH) },
+    minCameraDist: { value: MIN_CAMERA_DISTANCE },
+    uTime:         { value: 0 },
+    uHeadColor:    { value: world.palette.head },
+    uBodyColor:    { value: world.palette.body },
+    uTailColor:    { value: world.palette.tail },
+    uBendPoint:    { value: world.bend.point },
+    uBendStrength: { value: 0 },
+    uBendRadius:   { value: world.bend.radius },
+    uRipple:       { value: 0 },
+    uRippleRadius: { value: 0 },
+    uFlicker:      { value: 1 },
+    // Lifts the low end of the glyph alpha ramp. Left at 1 inside the Matrix;
+    // pulled down in the Construct, where dim glyphs over white would otherwise
+    // vanish instead of reading as grey.
+    uAlphaGamma:   { value: 1.0 }
+  };
+
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.atlasCells = { value: new THREE.Vector2(ACTIVE_CHARSET.length, TRAIL_LENGTH) };
-    shader.uniforms.minCameraDist = { value: MIN_CAMERA_DISTANCE };
+    Object.assign(shader.uniforms, rainUniforms);
+
     shader.vertexShader = `
-      attribute vec2 instanceUvInfo; 
-      uniform vec2 atlasCells;
+      attribute vec2 instanceUvInfo;
+      uniform vec2  atlasCells;
       uniform float minCameraDist;
+      uniform float uTime;
+      uniform vec3  uBendPoint;
+      uniform float uBendStrength;
+      uniform float uBendRadius;
+      uniform float uRipple;
+      uniform float uRippleRadius;
+      uniform float uFlicker;
       varying float vVisible;
+      varying float vTrail;
+      varying float vBright;
+
+      float rainHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
     ` + shader.vertexShader;
 
     shader.vertexShader = shader.vertexShader.replace(
@@ -78,6 +127,7 @@ export function setupRain3D(scene, initialCamera) {
            float cellX = 1.0 / atlasCells.x;
            float cellY = 1.0 / atlasCells.y;
            float atlasY = atlasCells.y - 1.0 - instanceUvInfo.y;
+           vTrail = instanceUvInfo.y / max(1.0, atlasCells.y - 1.0);
            vMapUv.x = (vMapUv.x * cellX) + (instanceUvInfo.x * cellX);
            vMapUv.y = (vMapUv.y * cellY) + (atlasY * cellY);
        } else {
@@ -91,27 +141,48 @@ export function setupRain3D(scene, initialCamera) {
       '#include <project_vertex>',
       `
        vec4 instanceWorldPos = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-       
+
+       // ---- the bend field: "there is no spoon" -------------------------
+       vec3 toBend = instanceWorldPos.xyz - uBendPoint;
+       float bendDist = length(toBend);
+       vec3 bendDir = bendDist > 0.0001 ? toBend / bendDist : vec3(0.0, 1.0, 0.0);
+
+       float falloff = 1.0 - smoothstep(0.0, uBendRadius, bendDist);
+       instanceWorldPos.xyz += bendDir * falloff * uBendStrength;
+
+       // Expanding shockwave ring when the code is struck.
+       if (uRipple > 0.001) {
+         float ring = exp(-pow((bendDist - uRippleRadius) * 0.09, 2.0)) * uRipple;
+         instanceWorldPos.xyz += bendDir * ring * 16.0;
+       }
+
+       // Slow standing wave so the lattice never looks rigid.
+       instanceWorldPos.x += sin(instanceWorldPos.y * 0.06 + uTime * 0.4) * 0.18;
+       instanceWorldPos.z += cos(instanceWorldPos.y * 0.05 - uTime * 0.33) * 0.18;
+
+       // ---- occasional phosphor flare ----------------------------------
+       float flick = rainHash(floor(instanceWorldPos.xz * 1.7) + floor(uTime * 4.0));
+       vBright = 1.0 + step(0.988, flick) * 1.9 * uFlicker;
+
+       // ---- Y-axis billboarding -----------------------------------------
        vec3 toCamera = cameraPosition - instanceWorldPos.xyz;
        float distToCam = length(toCamera);
-       
        toCamera.y = 0.0;
-       
+
        if (length(toCamera) > 0.0001) {
            toCamera = normalize(toCamera);
        } else {
            toCamera = vec3(0.0, 0.0, 1.0);
        }
-       
+
        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCamera));
        mat3 rot = mat3(right, vec3(0.0, 1.0, 0.0), toCamera);
-       
+
        vec3 billboardedPos = rot * transformed;
-       
        vec4 mvPosition = viewMatrix * vec4(billboardedPos + instanceWorldPos.xyz, 1.0);
-       
+
        if (distToCam < minCameraDist) {
-           gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // Clip instances that are too close
+           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
        } else {
            gl_Position = projectionMatrix * mvPosition;
        }
@@ -119,21 +190,35 @@ export function setupRain3D(scene, initialCamera) {
     );
 
     shader.fragmentShader = `
+      uniform vec3 uHeadColor;
+      uniform vec3 uBodyColor;
+      uniform vec3 uTailColor;
+      uniform float uAlphaGamma;
       varying float vVisible;
+      varying float vTrail;
+      varying float vBright;
     ` + shader.fragmentShader;
 
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `
        if (vVisible < 0.5) discard;
-       #include <map_fragment>
+       vec4 glyphSample = texture2D(map, vMapUv);
+       if (glyphSample.a < 0.015) discard;
+
+       // The atlas is greyscale; all colour identity lives here.
+       vec3 glyphColor = vTrail < 0.02
+         ? uHeadColor
+         : mix(uBodyColor, uTailColor, pow(vTrail, 0.55));
+
+       diffuseColor = vec4(glyphColor * vBright, pow(glyphSample.a, uAlphaGamma) * opacity);
       `
     );
   };
 
-  // Create an InstancedMesh EXACTLY the size of the maximum visible characters
-  let mesh = new THREE.InstancedMesh(geometry, material, MAX_INSTANCES);
+  const mesh = new THREE.InstancedMesh(geometry, material, MAX_INSTANCES);
   mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
 
   const instanceUvInfo = new Float32Array(MAX_INSTANCES * 2);
   const uvAttribute = new THREE.InstancedBufferAttribute(instanceUvInfo, 2);
@@ -141,8 +226,6 @@ export function setupRain3D(scene, initialCamera) {
   geometry.setAttribute('instanceUvInfo', uvAttribute);
 
   const _identityMatrix = new THREE.Matrix4();
-
-  // Initialize with hidden state and identity matrices
   for (let i = 0; i < MAX_INSTANCES; i++) {
     mesh.setMatrixAt(i, _identityMatrix);
     instanceUvInfo[i * 2 + 0] = 0;
@@ -152,19 +235,21 @@ export function setupRain3D(scene, initialCamera) {
   mesh.instanceMatrix.needsUpdate = true;
   scene.add(mesh);
 
-  const dummy = new THREE.Object3D();
   const trails = [];
-
   let globalTime = 0;
+  let currentBlending = THREE.AdditiveBlending;
 
+  /**
+   * Hashes a world grid coordinate into a stable glyph index, with a slice of
+   * the grid re-rolling on a timer so the code always looks like it is being
+   * rewritten rather than merely scrolling.
+   */
   function getCharIndex(cx, cy, cz) {
     const hash = Math.abs(((cx + 1000000) * 73856093) ^ ((cy + 1000000) * 19349663) ^ ((cz + 1000000) * 83492791));
 
-    // 20% of characters are "glitchy" and flip in place
     const flipChance = hash % 100;
-    if (flipChance > 70) {
-      // Each glitchy character flips at a different random interval (between 100ms and 900ms)
-      const flipPeriod = 100 + (hash % 800);
+    if (flipChance > 68) {
+      const flipPeriod = 90 + (hash % 780);
       const timeOffset = Math.floor(globalTime / flipPeriod);
       const dynamicHash = hash ^ (timeOffset * 104729);
       return Math.abs(dynamicHash) % ACTIVE_CHARSET.length;
@@ -173,30 +258,30 @@ export function setupRain3D(scene, initialCamera) {
     return hash % ACTIVE_CHARSET.length;
   }
 
+  const _forward = new THREE.Vector3();
+  const _center = new THREE.Vector3();
+  const _start = new THREE.Vector3();
+  const _fallDir = new THREE.Vector3(0, -1, 0);
+
   function spawnTrail(index, camera) {
-    const cameraPos = camera.position;
-    const forward = new THREE.Vector3();
-    camera.getWorldDirection(forward);
+    camera.getWorldDirection(_forward);
+    _center.copy(camera.position).addScaledVector(_forward, SPAWN_RANGE / 2);
 
-    // Bias spawn position ahead of the camera so we don't outrun the rain
-    const center = cameraPos.clone().add(forward.multiplyScalar(SPAWN_RANGE / 2));
-
-    const startPos = new THREE.Vector3(
-      center.x + (Math.random() - 0.5) * SPAWN_RANGE,
-      center.y + (Math.random() - 0.5) * SPAWN_RANGE + (SPAWN_RANGE / 2),
-      center.z + (Math.random() - 0.5) * SPAWN_RANGE
+    _start.set(
+      _center.x + (Math.random() - 0.5) * SPAWN_RANGE,
+      _center.y + (Math.random() - 0.5) * SPAWN_RANGE + SPAWN_RANGE / 2,
+      _center.z + (Math.random() - 0.5) * SPAWN_RANGE
     );
-    const dir = new THREE.Vector3(0, -1, 0);
+
     const speed = Math.random() * (MAX_SPEED - MIN_SPEED) + MIN_SPEED;
 
     if (trails[index]) {
-      trails[index].reset(startPos, dir, speed);
+      trails[index].reset(_start, _fallDir, speed);
     } else {
-      trails.push(new Trail(startPos, dir, speed));
+      trails.push(new Trail(_start, _fallDir, speed));
     }
   }
 
-  // Initial dummy trails
   for (let i = 0; i < NUM_TRAILS; i++) {
     spawnTrail(i, initialCamera);
   }
@@ -205,32 +290,59 @@ export function setupRain3D(scene, initialCamera) {
   const projScreenMatrix = new THREE.Matrix4();
   const sqSpawnRange = SPAWN_RANGE * SPAWN_RANGE;
 
-  // Pre-allocated objects for frustum culling (avoid GC)
   const _trailCenter = new THREE.Vector3();
   const _sphere = new THREE.Sphere();
   const _dir = new THREE.Vector3();
 
+  /**
+   * @param {number} deltaTime Scaled milliseconds (bullet time already applied)
+   * @param {THREE.Camera} camera
+   */
   function update(deltaTime, camera) {
     globalTime += deltaTime;
 
-    // Calculate Frustum for culling trails
+    // Push world mood at the shader.
+    rainUniforms.uTime.value = globalTime / 1000;
+    rainUniforms.uHeadColor.value = world.palette.head;
+    rainUniforms.uBodyColor.value = world.palette.body;
+    rainUniforms.uTailColor.value = world.palette.tail;
+    rainUniforms.uBendStrength.value = world.bend.strength;
+    rainUniforms.uBendRadius.value = world.bend.radius;
+    rainUniforms.uRipple.value = world.bend.ripple;
+    rainUniforms.uRippleRadius.value = world.bend.rippleRadius;
+
+    // Inside the Construct the background is white, so additive blending would
+    // erase the glyphs entirely. Swap to normal alpha compositing.
+    const inConstruct = world.paletteName === 'construct';
+    rainUniforms.uAlphaGamma.value += ((inConstruct ? 0.42 : 1.0) - rainUniforms.uAlphaGamma.value) * 0.05;
+
+    const wantBlending = inConstruct
+      ? THREE.NormalBlending
+      : THREE.AdditiveBlending;
+    if (wantBlending !== currentBlending) {
+      currentBlending = wantBlending;
+      material.blending = wantBlending;
+      material.needsUpdate = true;
+    }
+
     projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projScreenMatrix);
 
+    const activeTrails = Math.max(80, Math.floor(trails.length * world.density));
     let instanceCount = 0;
 
     for (let i = 0; i < trails.length; i++) {
       const trail = trails[i];
       trail.update(deltaTime);
 
-      // Respawn if trail falls way below camera, or gets left behind horizontally
       const distSq = trail.position.distanceToSquared(camera.position);
       if (trail.position.y < camera.position.y - SPAWN_RANGE || distSq > sqSpawnRange * 1.5) {
         spawnTrail(i, camera);
         continue;
       }
 
-      // Check if column intersects Frustum
+      if (i >= activeTrails) continue;
+
       _trailCenter.copy(trail.position);
       _dir.copy(trail.direction).multiplyScalar(-trail.totalLength / 2);
       _trailCenter.add(_dir);
@@ -242,7 +354,6 @@ export function setupRain3D(scene, initialCamera) {
         const samples = Math.floor(drop.length / CHAR_HEIGHT);
 
         for (let j = 0; j <= samples; j++) {
-          // Prevent exceeding max instances
           if (instanceCount >= MAX_INSTANCES) break;
 
           const dropOffset = drop.yOffset;
@@ -250,19 +361,17 @@ export function setupRain3D(scene, initialCamera) {
           const py = trail.position.y - trail.direction.y * ((j + dropOffset) * CHAR_HEIGHT);
           const pz = trail.position.z - trail.direction.z * ((j + dropOffset) * CHAR_HEIGHT);
 
-          // Snap coordinates to grid for matrix rain aesthetic
           const snappedX = Math.round(px / CHAR_WIDTH) * CHAR_WIDTH;
           const snappedY = Math.round(py / CHAR_HEIGHT) * CHAR_HEIGHT;
           const snappedZ = Math.round(pz / SPACING_Z) * SPACING_Z;
 
-          // DIRECT MATRIX OVERRIDE: Avoids the heavy CPU cost of dummy.updateMatrix()
+          // Direct buffer write — avoids the cost of dummy.updateMatrix().
           const matrixOffset = instanceCount * 16;
           const matrixArray = mesh.instanceMatrix.array;
           matrixArray[matrixOffset + 12] = snappedX;
           matrixArray[matrixOffset + 13] = snappedY;
           matrixArray[matrixOffset + 14] = snappedZ;
 
-          // Spatial hash for stable character
           const worldCx = Math.round(px / CHAR_WIDTH);
           const worldCy = Math.round(py / CHAR_HEIGHT);
           const worldCz = Math.round(pz / SPACING_Z);
@@ -280,9 +389,7 @@ export function setupRain3D(scene, initialCamera) {
     uvAttribute.needsUpdate = true;
   }
 
-  function resize(camera) {
-    // Not needed anymore
-  }
+  function resize() { /* grid is camera-relative; nothing to rebuild */ }
 
   return { update, resize, getMesh: () => mesh };
 }
