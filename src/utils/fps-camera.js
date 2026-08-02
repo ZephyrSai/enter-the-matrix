@@ -21,6 +21,22 @@ export const keys = {
   shift: false,
 };
 
+/**
+ * Analog input, written by the on-screen touch sticks. Kept separate from
+ * `keys` so a thumb at 30% deflection moves at 30% speed instead of being
+ * rounded up to a full key press.
+ */
+export const axes = {
+  moveX: 0,   // -1 left .. +1 right
+  moveZ: 0,   // -1 forward .. +1 back
+  moveY: 0,   // -1 down .. +1 up
+  lookX: 0,   // -1 .. +1, applied per frame as a turn rate
+  lookY: 0
+};
+
+/** Radians per second at full stick deflection. */
+const LOOK_RATE = 2.1;
+
 // Movement speed
 const speed = 30.0;
 // Mouse sensitivity
@@ -101,6 +117,15 @@ export function updateFPSCamera(deltaTime, camera) {
   const dt = Math.min(deltaTime / 1000, 0.1);
   const currentSpeed = speed * dt;
 
+  // Touch look is a rate, not a delta, because the stick holds a position
+  // rather than reporting movement the way a mouse does.
+  if (axes.lookX !== 0 || axes.lookY !== 0) {
+    simulateMouseMove(
+      (axes.lookX * LOOK_RATE * dt) / sensitivity,
+      (axes.lookY * LOOK_RATE * dt) / sensitivity
+    );
+  }
+
   const direction = _dir;
   direction.set(0, 0, 0);
 
@@ -111,8 +136,15 @@ export function updateFPSCamera(deltaTime, camera) {
   if (keys.space) direction.y += 1;
   if (keys.shift) direction.y -= 1;
 
-  if (direction.lengthSq() > 0) {
-    direction.normalize();
+  // Clamp so a keyboard press and a full stick deflection cannot stack into
+  // double speed.
+  direction.x = Math.max(-1, Math.min(1, direction.x + axes.moveX));
+  direction.z = Math.max(-1, Math.min(1, direction.z + axes.moveZ));
+  direction.y = Math.max(-1, Math.min(1, direction.y + axes.moveY));
+
+  const magnitude = Math.min(1, direction.length());
+  if (magnitude > 0.001) {
+    direction.normalize().multiplyScalar(magnitude);
     camera.translateX(direction.x * currentSpeed);
     camera.translateY(direction.y * currentSpeed);
     camera.translateZ(direction.z * currentSpeed);

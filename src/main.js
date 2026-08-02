@@ -4,6 +4,8 @@ import { createWorld } from './core/world.js';
 import { setupRain3D } from './rain/matrix-3d.js';
 import { setupPost } from './fx/post.js';
 import { setupArtifacts } from './world/artifacts.js';
+import { setupSectors } from './world/sectors.js';
+import { createGlitchSystem } from './world/glitches.js';
 import { createScore } from './audio/score.js';
 import { setupEnterSequence } from './ui/enter.js';
 import { setupTerminal } from './ui/terminal.js';
@@ -281,6 +283,8 @@ function unplug() {
     camera.position.set(0, 0, 60);
     camera.quaternion.identity();
     camHistory.length = 0;
+    sectors.reset();
+    lastSectorKind = null;
 
     enterSequence.reset();
     score.setMood('boot');
@@ -470,6 +474,44 @@ const commands = {
   clean: {
     desc: 'remove every artifact from the world',
     run: (a, io) => { artifacts.clear(); io.print('World cleared.', 'ok'); }
+  },
+
+  sector: {
+    desc: 'report the sector you are standing in',
+    run: (a, io) => {
+      const sector = sectors.current();
+      io.print(`COORD    : ${sectors.label()}`, 'dim');
+      io.print(`REGION   : ${sectors.kind()}`, 'dim');
+      io.print(`RESIDENT : ${sectors.residentCount()} sectors loaded`, 'dim');
+      if (sector && sector.handles.length) {
+        io.print(`CONTENTS : ${sector.handles.map((h) => h.name).join(', ')}`, 'dim');
+      }
+      io.print('The world is generated from these coordinates. It will be here', 'ok');
+      io.print('exactly like this when you come back.', 'ok');
+    }
+  },
+
+  jump: {
+    desc: 'travel to a sector',
+    usage: 'jump 12 0 -4',
+    run: (args, io) => {
+      const [x, y, z] = args.map(Number);
+      if ([x, y, z].some(Number.isNaN)) { io.print('usage: jump <x> <y> <z>', 'err'); return; }
+      camera.position.set((x + 0.5) * 150, (y + 0.5) * 220, (z + 0.5) * 150);
+      world.blowout(0.6);
+      score.hit('riser');
+      io.print(`Relocated to sector ${x}.${y}.${z}`, 'ok');
+    }
+  },
+
+  anomaly: {
+    desc: 'force a glitch in the Matrix',
+    usage: 'anomaly [name]',
+    run: (args, io) => {
+      const fired = glitches.fire(args[0]);
+      if (!fired) { io.print(`unknown anomaly. try: ${glitches.names.join(', ')}`, 'err'); return; }
+      io.print(`${fired}...`, 'warn');
+    }
   }
 };
 
@@ -637,31 +679,48 @@ onResize((newAspect) => {
 });
 
 /* ========================================================================== */
-/* AMBIENT LIFE — the world keeps producing things on its own                  */
+/* THE WORLD — procedurally generated, discovered by moving through it         */
 /* ========================================================================== */
 
-let nextEventAt = 14;
-let eventTimer = 0;
+const sectors = setupSectors(camera, world, artifacts, { log: hud.log });
+Object.assign(window.__matrix, { sectors, artifacts });
 
-const AMBIENT = [
-  () => artifacts.spawnResidual(),
-  () => artifacts.spawnResidual(),
-  () => artifacts.spawn('spoon'),
-  () => artifacts.spawn('rabbit'),
-  () => summon('cat'),
-  () => artifacts.spawn('door'),
-  () => { artifacts.spawn('redpill'); artifacts.spawn('bluepill'); }
-];
+const glitches = createGlitchSystem(world, {
+  artifacts,
+  score,
+  hud,
+  rewind: () => triggerDejaVu()
+});
+window.__matrix.glitches = glitches;
 
-/** Occasionally drops a concept into the world unprompted. */
-function updateAmbient(dt) {
-  if (world.phase !== 'matrix' || constructMode) return;
-  eventTimer += dt;
-  if (eventTimer < nextEventAt) return;
+let lastSectorKind = null;
 
-  eventTimer = 0;
-  nextEventAt = 16 + Math.random() * 22;
-  AMBIENT[Math.floor(Math.random() * AMBIENT.length)]();
+/**
+ * Drives the sector field and lets the character of the current sector feed
+ * back into how often the world malfunctions.
+ * @param {number} dt Wall-clock seconds
+ */
+function updateWorld(dt) {
+  if (world.phase !== 'matrix') return;
+
+  const { changed, sector } = sectors.update(dt);
+  const kind = sector ? sector.desc.kind : null;
+
+  if (changed) {
+    // Crossing a boundary is a real event: the code re-resolves around you.
+    world.punch(0.22);
+    hud.log(`Sector ${sectors.label()} — ${kind || 'unmapped'}`, kind === 'anomaly' ? 'warn' : 'info');
+  }
+
+  if (kind !== lastSectorKind) {
+    lastSectorKind = kind;
+    // Anomalous sectors run hot; voids are eerily quiet.
+    glitches.setRate(kind === 'anomaly' ? 3.2 : kind === 'void' ? 0.35 : 1);
+    if (kind === 'anomaly') hud.say('ANOMALY', 'Something in here has been rewritten.', {});
+    else if (kind === 'void') hud.say('NULL SECTOR', 'There is nothing allocated here.', {});
+  }
+
+  glitches.update(dt);
 }
 
 /* ========================================================================== */
@@ -710,10 +769,10 @@ function animate(now) {
   }
 
   /* ---- world ------------------------------------------------------------- */
-  const scaledDelta = realDelta * world.timeScale;
+  const scaledDelta = realDelta * world.timeScale * world.hitch;
   updateRain(scaledDelta, camera);
   artifacts.update(scaledDelta, realDelta);
-  updateAmbient(dt);
+  updateWorld(dt);
 
   if (infectionTimer > 0) {
     infectionTimer -= dt;
@@ -739,7 +798,11 @@ function animate(now) {
   post.crt.uBleed.value = 0.5 + (1 - world.timeScale) * 0.45;
 
   /* ---- interface --------------------------------------------------------- */
-  hud.update(dt, camera);
+  hud.update(dt, camera, {
+    sector: sectors.label(),
+    sectorKind: sectors.kind(),
+    resident: sectors.residentCount()
+  });
   score.update(dt, world);
   updateFrustumDebug();
 
@@ -747,6 +810,7 @@ function animate(now) {
   debug('Draw Calls', renderer.info.render.calls);
   debug('Triangles', renderer.info.render.triangles);
   debug('Artifacts', artifacts.active.length);
+  debug('Sector', sectors.label() + ' / ' + sectors.kind());
   debug('Time Scale', world.timeScale.toFixed(2));
   if (performance.memory) {
     debug('Memory (MB)', (performance.memory.usedJSHeapSize / 1048576).toFixed(1));

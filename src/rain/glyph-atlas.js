@@ -164,3 +164,61 @@ export function createGlyphAtlas(
 
   return { atlasCanvas: canvas, getSourceCoords };
 }
+
+/* ==========================================================================
+   Shared atlas
+   ==========================================================================
+
+   Every code-rain surface in the project — the main InstancedMesh and each
+   image-rain artifact — wants the same atlas built from the same parameters.
+   Building it per instance meant a fresh offscreen canvas and a fresh GPU
+   texture for every spoon, rabbit and Agent copy, which put a hard practical
+   ceiling on how many concepts could exist at once.
+
+   One atlas, one texture, shared. That ceiling is what the procedural sector
+   world needs removed.
+*/
+
+/** @type {Map<string, {atlasCanvas: HTMLCanvasElement, texture: Object, listeners: Function[]}>} */
+const sharedAtlases = new Map();
+
+/**
+ * Returns the shared atlas + texture for a parameter set, building it once.
+ *
+ * The texture is owned by this module and must never be disposed by a caller.
+ *
+ * @param {Object} THREE Three.js namespace (kept as a param so this module has no import cycle)
+ * @param {string[]|{type:'image',length:number,src:string}} charSet
+ * @param {number} cellWidth
+ * @param {number} cellHeight
+ * @param {number} fontSize
+ * @param {number} trailLength
+ * @param {number} maxGlowBlur
+ * @returns {{atlasCanvas: HTMLCanvasElement, texture: Object}}
+ */
+export function getSharedGlyphAtlas(THREE, charSet, cellWidth, cellHeight, fontSize, trailLength, maxGlowBlur) {
+  const key = [
+    charSet && charSet.type === 'image' ? `img:${charSet.src}:${charSet.length}` : `txt:${charSet.length}`,
+    cellWidth, cellHeight, fontSize, trailLength, maxGlowBlur
+  ].join('|');
+
+  let entry = sharedAtlases.get(key);
+  if (!entry) {
+    const listeners = [];
+    const { atlasCanvas } = createGlyphAtlas(
+      charSet, cellWidth, cellHeight, fontSize, trailLength, maxGlowBlur,
+      () => { for (const fn of listeners) fn(); }
+    );
+
+    const texture = new THREE.CanvasTexture(atlasCanvas);
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    // An image charset finishes loading asynchronously; flag the upload then.
+    listeners.push(() => { texture.needsUpdate = true; });
+
+    entry = { atlasCanvas, texture, listeners };
+    sharedAtlases.set(key, entry);
+  }
+
+  return { atlasCanvas: entry.atlasCanvas, texture: entry.texture };
+}

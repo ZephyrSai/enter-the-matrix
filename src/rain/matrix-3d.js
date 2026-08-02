@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ACTIVE_CHARSET } from './characters.js';
-import { createGlyphAtlas } from './glyph-atlas.js';
+import { getSharedGlyphAtlas } from './glyph-atlas.js';
 import { Trail } from './trails.js';
 
 /**
@@ -50,20 +50,11 @@ export function setupRain3D(scene, initialCamera, world) {
   const atlasCellWidth = FONT_SIZE + GLOW_MAX_BLUR * 2 + 4;
   const atlasCellHeight = FONT_SIZE + GLOW_MAX_BLUR * 2 + 4;
 
-  let texture;
-  const { atlasCanvas } = createGlyphAtlas(
-    ACTIVE_CHARSET,
-    atlasCellWidth,
-    atlasCellHeight,
-    FONT_SIZE,
-    TRAIL_LENGTH,
-    GLOW_MAX_BLUR,
-    () => { if (texture) texture.needsUpdate = true; }
+  // Same atlas the artifacts use, built once for the whole application.
+  const { texture } = getSharedGlyphAtlas(
+    THREE, ACTIVE_CHARSET, atlasCellWidth, atlasCellHeight,
+    FONT_SIZE, TRAIL_LENGTH, GLOW_MAX_BLUR
   );
-
-  texture = new THREE.CanvasTexture(atlasCanvas);
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
 
   const geometry = new THREE.PlaneGeometry(CHAR_WIDTH, CHAR_HEIGHT);
   const material = new THREE.MeshBasicMaterial({
@@ -328,7 +319,7 @@ export function setupRain3D(scene, initialCamera, world) {
     projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projScreenMatrix);
 
-    const activeTrails = Math.max(80, Math.floor(trails.length * world.density));
+    const activeTrails = Math.max(40, Math.floor(trails.length * world.density * world.densityMul));
     let instanceCount = 0;
 
     for (let i = 0; i < trails.length; i++) {

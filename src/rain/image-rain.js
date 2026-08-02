@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ACTIVE_CHARSET } from './characters.js';
-import { createGlyphAtlas } from './glyph-atlas.js';
+import { getSharedGlyphAtlas } from './glyph-atlas.js';
 
 /**
  * image-rain.js
@@ -35,7 +35,7 @@ const GLOW_MAX_BLUR = 5;
  * @param {[number,number,number]} [options.tint] Base glyph colour
  * @param {number} [options.maxSize] Longest side in world units
  * @param {number} [options.intensity] Overall alpha multiplier
- * @returns {{update:Function, mesh:THREE.Group, dispose:Function, dismiss:Function, isGone:Function, setTint:Function}}
+ * @returns {{update:Function, mesh:THREE.Group, dispose:Function, dismiss:Function, isGone:Function, setTint:Function, setDetail:Function, setIntensity:Function}}
  */
 export function setupImageRain(scene, options = {}) {
   const {
@@ -57,20 +57,12 @@ export function setupImageRain(scene, options = {}) {
   const atlasCellWidth = FONT_SIZE + GLOW_MAX_BLUR * 2 + 4;
   const atlasCellHeight = FONT_SIZE + GLOW_MAX_BLUR * 2 + 4;
 
-  let glyphTexture;
-  const { atlasCanvas } = createGlyphAtlas(
-    ACTIVE_CHARSET,
-    atlasCellWidth,
-    atlasCellHeight,
-    FONT_SIZE,
-    TRAIL_LENGTH,
-    GLOW_MAX_BLUR,
-    () => { if (glyphTexture) glyphTexture.needsUpdate = true; }
+  // Shared across every artifact in the world — see glyph-atlas.js. Owned by
+  // that module, so this instance must never dispose it.
+  const { texture: glyphTexture } = getSharedGlyphAtlas(
+    THREE, ACTIVE_CHARSET, atlasCellWidth, atlasCellHeight,
+    FONT_SIZE, TRAIL_LENGTH, GLOW_MAX_BLUR
   );
-
-  glyphTexture = new THREE.CanvasTexture(atlasCanvas);
-  glyphTexture.minFilter = THREE.LinearFilter;
-  glyphTexture.magFilter = THREE.LinearFilter;
 
   const uniforms = {
     imageTex:        { value: null },
@@ -219,6 +211,27 @@ export function setupImageRain(scene, options = {}) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.visible = false;
 
+  // Quad size in world units, remembered so detail can be re-derived later.
+  let quadW = 1;
+  let quadH = 1;
+  let detailScale = 1;
+
+  /**
+   * Level of detail. The glyph grid is the only thing that scales with cost
+   * here — a coarser grid means fewer, larger characters and far less fragment
+   * work — so LOD is a single uniform write with no rebuild and no pop.
+   * @param {number} scale 1 = full, 0.5 = half-resolution glyph grid
+   */
+  function setDetail(scale) {
+    const clamped = Math.max(0.15, Math.min(1, scale));
+    if (Math.abs(clamped - detailScale) < 0.01) return;
+    detailScale = clamped;
+    uniforms.gridSize.value.set(
+      (quadW / charW) * detailScale,
+      (quadH / charH) * detailScale
+    );
+  }
+
   /** Sizes the quad to the source's aspect ratio and hands it to the shader. */
   function applyTexture(texture, imgW, imgH) {
     let finalW = imgW;
@@ -238,7 +251,12 @@ export function setupImageRain(scene, options = {}) {
     geometry = new THREE.PlaneGeometry(finalW, finalH);
     mesh.geometry = geometry;
 
-    uniforms.gridSize.value.set(finalW / charW, finalH / charH);
+    quadW = finalW;
+    quadH = finalH;
+    uniforms.gridSize.value.set(
+      (finalW / charW) * detailScale,
+      (finalH / charH) * detailScale
+    );
     uniforms.imageTex.value = texture;
     mesh.visible = true;
   }
@@ -275,11 +293,13 @@ export function setupImageRain(scene, options = {}) {
     dismiss() { dismissing = true; },
     isGone: () => dismissing && uniforms.fadeOut.value <= 0.001,
     setTint(r, g, b) { uniforms.baseTint.value.set(r, g, b); },
+    setDetail,
+    setIntensity(v) { uniforms.intensity.value = v; },
     dispose() {
       geometry.dispose();
       material.dispose();
       sourceTexture.dispose();
-      glyphTexture.dispose();
+      // glyphTexture is shared and outlives this artifact.
     }
   };
 }

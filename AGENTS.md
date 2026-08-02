@@ -23,6 +23,8 @@ Learning project — code must be readable and educational, not just functional.
 4. Display an image encoded in a dense shower of code rain
 5. Enter The Matrix — CRT post chain, entry sequence + the choice, the concepts
    as in-world objects, generative score, operator console
+6. A procedurally generated unbounded world on a short LOD, ambient glitches,
+   twin-stick touch controls
 
 ## Architecture Rules
 - Each milestone lives in its own module under src/ unless if it doesn't makes logical sense to do so
@@ -37,6 +39,10 @@ Learning project — code must be readable and educational, not just functional.
 - Nothing may lift the black floor. The Matrix is mostly black; any effect that
   raises it (see the AfterimagePass note in devlog/devlog_milestone_5.md) is a
   bug, not a style choice.
+- World content is derived from coordinates, never stored. A sector must render
+  identically on every visit, and cost must not grow with distance travelled.
+- Prefer verifying pure logic (world generation, distributions) in Node over
+  eyeballing screenshots. See devlog/devlog_milestone_6.md.
 
 ## Current Milestone
 Milestone 1: CanvasTexture 2D rain on a flat plane — COMPLETED
@@ -44,6 +50,7 @@ Milestone 2: InstancedMesh true 3D rain columns — COMPLETED
 Milestone 3: First-person WASD + mouse-look camera — COMPLETED
 Milestone 4: Display an image encoded in a dense shower of code rain — COMPLETED
 Milestone 5: Enter The Matrix — COMPLETED
+Milestone 6: Procedural sector world, glitches, touch controls — COMPLETED
 
 ## Code Style
 - ES Modules (import/export), no CommonJS

@@ -26,7 +26,8 @@
 > [Anshul](https://anshulsharma.org/). Milestones 1 to 4 (the 2D rain, the
 > InstancedMesh 3D rain, the FPS camera and the image-encoded rain) are his
 > work. Milestone 5, everything under `src/fx`, `src/world`, `src/audio`,
-> `src/ui` and `src/core`, is this repo's addition.
+> `src/ui` and `src/core`, and milestone 6 (the procedural sector world) are this
+> repo's additions.
 
 ![There is no Spoon](public/matrix-rain-cover.webp)
 
@@ -44,7 +45,7 @@ Agent that copies itself, and a ringing hardline that is the only way out.
 
 The original was Anshul's passion project since he was 14, and he journals the
 process [on his blog](https://anshulsharma.org/posts/matrix-rain/). The devlog
-entries for milestones 1 to 4 are his, in his voice; milestone 5's entries are
+entries for milestones 1 to 4 are his, in his voice; the later ones are
 written the same way to keep the record continuous.
 
 ---
@@ -55,6 +56,7 @@ written the same way to keep the record continuous.
 |---|---|
 | **Click** | take control (pointer lock) |
 | **W A S D** | fly · **Space / Shift** up / down |
+| **Touch** | twin thumbsticks — left moves, right looks, **▲ ▼** climb and dive |
 | **Hold E** | bend the code around your gaze |
 | **Hold Q** *or* right-click | bullet time |
 | **Click** (in world) | strike the code — expanding shockwave |
@@ -62,10 +64,33 @@ written the same way to keep the record continuous.
 | **V** | déjà vu · **C** the Construct |
 | **`** | operator console · **H** hide HUD |
 | **M** mute · **F** fullscreen · **~** stats · **G** god camera |
-| **Mobile** | left half flies, right half looks, two fingers dilate time, long press hides the HUD, double tap for fullscreen |
+| **Mobile** | two fingers dilate time, long press hides the HUD, double tap for fullscreen |
 
 Everything is also reachable from the concept rail along the bottom of the
 screen, or from the console — type `help`.
+
+## The world
+
+Fly in any direction and you keep finding things. The world is divided into
+sectors and each one derives its contents from a hash of its own coordinates, so
+nothing is stored and nothing repeats on a timer:
+
+- **It is stable.** Sector `3.0.-7` holds the same thing every time you return
+  to it. Somewhere you can go back to is what makes a space a place.
+- **It is unbounded.** There is no content list to exhaust.
+- **It is cheap.** Nine sectors are resident at a time, the one you occupy at
+  full glyph density and its neighbours at half. Cost stays flat however far you
+  travel.
+
+About a third of sectors are empty. Some hold no object at all, only a character
+the rain takes on while you are inside — *dense*, *null*, or *anomalous*, where
+the simulation malfunctions three times as often.
+
+`sector` reports where you are standing; `jump 12 0 -4` takes you somewhere far.
+
+Glitches fire on their own as you move: tears, clock hitches, the code dropping
+out entirely for a moment, a single inverted frame, phantoms that are gone before
+you can confirm them. `anomaly` forces one.
 
 ## The concepts, and what each one does to the world
 
@@ -109,12 +134,15 @@ Let the trace program finish and the Agents will find you. There is a way out.
 - [x] **Milestone 4:** An image encoded in a dense shower of code rain
 - [x] **Milestone 5:** Enter The Matrix — CRT post chain, entry sequence and the
       choice, the concepts as in-world objects, generative score, operator console
+- [x] **Milestone 6:** A procedurally generated, unbounded world on a short LOD,
+      ambient glitches, and twin-stick touch controls
 
 ## TODO
 
 - Browser check: compatibility across p99 browsers
-- Real-device mobile testing
+- Real-device touch testing (verified at mobile viewport sizes only)
 - Give the photographic portraits the same halo treatment as the silhouettes
+- Vertical sectors are one layer deep; flying far up or down is currently plain
 
 ---
 
@@ -135,6 +163,8 @@ src/
     characters.js      glyph sets
     trails.js          a falling column of drops
   world/
+    sectors.js         the procedural world: coordinate-hashed content + LOD
+    glitches.js        ambient malfunctions in the simulation
     silhouettes.js     procedurally drawn Canvas2D concept shapes
     artifacts.js       the concepts, their placement, and their effects
   audio/score.js       generative score — MIDI note numbers into Web Audio
@@ -142,7 +172,10 @@ src/
     enter.js           boot, trace, the four lines, the choice
     terminal.js        operator console
     hud.js             telemetry, trace program, subtitles, concept rail
-  utils/               camera, viewport, FPS, debug helpers
+  utils/
+    mobile-controls.js twin analog thumbsticks for touch devices
+    fps-camera.js      pointer-lock look + keyboard and analog movement
+    ...                viewport, FPS, debug helpers
 ```
 
 State is passed explicitly — `world` is created once in `main.js` and handed to
@@ -191,7 +224,12 @@ the look can be dialled in from the console without a reload:
 __matrix.post.crt.uCurvature.value = 0.14   // full fishbowl
 __matrix.post.bloom.threshold = 0.4         // more of the tail blooms
 __matrix.world.targetDensity = 1.8          // wall of code
+__matrix.sectors.label()                    // where am I
+__matrix.glitches.fire('dropout')           // make the code stop existing
 ```
+
+Append `?touch=1` to the URL to force the thumbsticks on for layout checking
+from a desktop browser.
 
 ## Credits
 

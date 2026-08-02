@@ -254,21 +254,28 @@ export function setupArtifacts(scene, camera, world, ui) {
   /**
    * Spawns a named concept artifact.
    * @param {string} name Key of CONCEPTS
-   * @param {{position?:THREE.Vector3, silent?:boolean, ttl?:number, overrides?:Object}} [opts]
+   * @param {{position?:THREE.Vector3, silent?:boolean, ttl?:number, overrides?:Object,
+   *          managed?:boolean, detail?:number, faceCamera?:boolean}} [opts]
    * @returns {Object|null}
    */
   function spawn(name, opts = {}) {
     const def = CONCEPTS[name];
     if (!def) return null;
-    if (active.length >= 6) return null;
+    // Sector-owned artifacts carry their own budget and lifetime, so they are
+    // exempt from the ambient cap and from the timed cull below.
+    if (!opts.managed && active.length >= 6) return null;
 
-    const position = opts.position || findSpawnPosition() || findSpawnPosition(58, 0.7, 26);
+    const position = opts.position
+      || findSpawnPosition()
+      || findSpawnPosition(58, 0.7, 26);
     if (!position) return null;
 
     const rain = setupImageRain(scene, { ...def.build(), fadeInDuration: 1.8, ...(opts.overrides || {}) });
     rain.mesh.position.copy(position);
     rain.mesh.lookAt(camera.position);
     scene.add(rain.mesh);
+
+    if (opts.detail !== undefined) rain.setDetail(opts.detail);
 
     const artifact = {
       name,
@@ -279,6 +286,8 @@ export function setupArtifacts(scene, camera, world, ui) {
       ttl: opts.ttl ?? 42,
       encountered: false,
       silent: !!opts.silent,
+      managed: !!opts.managed,
+      faceCamera: opts.faceCamera !== false,
       drift: def.drift ? def.drift.clone() : null
     };
 
@@ -293,17 +302,42 @@ export function setupArtifacts(scene, camera, world, ui) {
    */
   function spawnResidual() {
     if (active.length >= 5) return null;
-    if (residualBag.length === 0) {
-      residualBag = [...RESIDUALS];
-      for (let i = residualBag.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [residualBag[i], residualBag[j]] = [residualBag[j], residualBag[i]];
-      }
-    }
-    const pick = residualBag.pop();
-
     const position = findSpawnPosition(66, 0.85, 62);
     if (!position) return null;
+    return buildResidual(position, {});
+  }
+
+  /**
+   * Places a residual at an exact point — how the sector field seeds them, so
+   * a given sector always holds the same face.
+   * @param {THREE.Vector3} position
+   * @param {{index?:number, managed?:boolean, detail?:number}} [opts]
+   * @returns {Object|null}
+   */
+  function spawnResidualAt(position, opts = {}) {
+    return buildResidual(position, opts);
+  }
+
+  /**
+   * @param {THREE.Vector3} position
+   * @param {{index?:number, managed?:boolean, detail?:number}} opts
+   * @returns {Object|null}
+   */
+  function buildResidual(position, opts) {
+    let pick;
+    if (opts.index !== undefined) {
+      // Deterministic: the same sector yields the same face every visit.
+      pick = RESIDUALS[Math.abs(opts.index) % RESIDUALS.length];
+    } else {
+      if (residualBag.length === 0) {
+        residualBag = [...RESIDUALS];
+        for (let i = residualBag.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [residualBag[i], residualBag[j]] = [residualBag[j], residualBag[i]];
+        }
+      }
+      pick = residualBag.pop();
+    }
 
     const infected = world.paletteName === 'infected';
     const rain = setupImageRain(scene, {
@@ -321,6 +355,7 @@ export function setupArtifacts(scene, camera, world, ui) {
     rain.mesh.position.copy(position);
     rain.mesh.lookAt(camera.position);
     scene.add(rain.mesh);
+    if (opts.detail !== undefined) rain.setDetail(opts.detail);
 
     const artifact = {
       name: 'residual',
@@ -331,6 +366,8 @@ export function setupArtifacts(scene, camera, world, ui) {
       ttl: 40,
       encountered: false,
       silent: false,
+      managed: !!opts.managed,
+      faceCamera: true,
       drift: null
     };
     active.push(artifact);
@@ -390,9 +427,9 @@ export function setupArtifacts(scene, camera, world, ui) {
       const a = active[i];
       a.rain.update(scaledDelta);
 
-      // Artifacts always turn to face the observer — nothing in here exists
-      // except in relation to the person looking at it.
-      a.group.lookAt(camera.position);
+      // Artifacts turn to face the observer — nothing in here exists except in
+      // relation to the person looking at it.
+      if (a.faceCamera) a.group.lookAt(camera.position);
 
       if (a.drift) {
         a.group.position.addScaledVector(a.drift, dtSeconds);
@@ -409,6 +446,22 @@ export function setupArtifacts(scene, camera, world, ui) {
       const age = world.elapsed - a.born;
       const plane = a.group.children[0];
       plane.updateMatrixWorld();
+
+      if (a.managed) {
+        // The sector field decides when this one goes; only the encounter
+        // logic above applies here. The dissolve is bounded: a graceful fade
+        // is worth waiting for, but travelling fast must not let released
+        // artifacts pile up faster than they retire.
+        if (a.dismissing) {
+          const stale = world.elapsed - a.releasedAt > 2.5;
+          if (a.rain.isGone() || stale || dist > 420) {
+            scene.remove(a.group);
+            a.rain.dispose();
+            active.splice(i, 1);
+          }
+        }
+        continue;
+      }
 
       const outOfView = age > 3 && !frustum.intersectsObject(plane);
       const tooFar = dist > 260;
@@ -428,5 +481,39 @@ export function setupArtifacts(scene, camera, world, ui) {
     }
   }
 
-  return { spawn, spawnResidual, replicate, clear, update, active, CONCEPTS };
+  /**
+   * Hands an artifact back for a graceful dissolve. Used by the sector field
+   * when a sector leaves the resident set.
+   * @param {Object} artifact
+   */
+  function release(artifact) {
+    if (!artifact || artifact.dismissing) return;
+    artifact.dismissing = true;
+    artifact.releasedAt = world.elapsed;
+    artifact.rain.dismiss();
+    if (artifact.encountered && artifact.def.leave) artifact.def.leave(artifact, world);
+
+    // Backstop for fast travel: if releases are outrunning the dissolve, retire
+    // the longest-waiting ones now rather than letting the scene grow.
+    const dismissing = active.filter((a) => a.dismissing);
+    if (dismissing.length > 12) {
+      dismissing
+        .sort((a, b) => a.releasedAt - b.releasedAt)
+        .slice(0, dismissing.length - 12)
+        .forEach((a) => { a.releasedAt = -Infinity; });
+    }
+  }
+
+  /**
+   * @param {Object} artifact
+   * @param {number} scale 1 = full glyph grid, lower = coarser and cheaper
+   */
+  function setDetail(artifact, scale) {
+    if (artifact && artifact.rain.setDetail) artifact.rain.setDetail(scale);
+  }
+
+  return {
+    spawn, spawnResidual, spawnResidualAt, replicate, clear, update,
+    release, setDetail, active, CONCEPTS
+  };
 }

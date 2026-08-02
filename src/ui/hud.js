@@ -97,8 +97,9 @@ export function setupHUD(world, options) {
   /**
    * @param {number} dt Wall-clock seconds
    * @param {import('three').Camera} camera
+   * @param {{sector?:string, sectorKind?:string, resident?:number}} [extras]
    */
-  function update(dt, camera) {
+  function update(dt, camera, extras = {}) {
     if (!visible) return;
 
     if (subtitleTimer > 0) {
@@ -120,7 +121,10 @@ export function setupHUD(world, options) {
         <div><span>CARRIER</span><b>${randomHex(8)}</b></div>
         <div><span>X / Y / Z</span><b>${p.x.toFixed(0)} ${p.y.toFixed(0)} ${p.z.toFixed(0)}</b></div>
         <div><span>HEADING</span><b>${heading.toFixed(0)}°</b></div>
-        <div><span>PHASE</span><b>${world.phase.toUpperCase()}</b></div>
+        <div><span>SECTOR</span><b class="ok">${extras.sector || '—'}</b></div>
+        <div><span>REGION</span><b class="${extras.sectorKind === 'anomaly' ? 'bad' : extras.sectorKind === 'void' ? 'warn' : ''}">${
+          (extras.sectorKind || 'unmapped').toUpperCase()
+        }</b></div>
       `;
 
       const dilation = world.timeScale < 0.9;

@@ -110,6 +110,11 @@ export function createWorld() {
     invert: 0, targetInvert: 0,
     density: 1, targetDensity: 1,
 
+    /** Transient multipliers driven by glitch events, always easing back to 1. */
+    densityMul: 1,
+    hitch: 1,
+    hitchTimer: 0,
+
     /* ---- "there is no spoon": the bend field ---------------------------- */
     bend: {
       /** 'gaze' while the player drives it, 'artifact' while a concept owns it. */
@@ -176,6 +181,25 @@ export function createWorld() {
     },
 
     /**
+     * A hitch in the simulation's clock. Distinct from bullet time: that is a
+     * thing you do, this is a thing the world does to you.
+     * @param {number} amount Time multiplier while hitched
+     * @param {number} duration Seconds
+     */
+    stutter(amount = 0.04, duration = 0.16) {
+      world.hitch = amount;
+      world.hitchTimer = duration;
+    },
+
+    /**
+     * Momentarily thins or thickens the rain.
+     * @param {number} multiplier
+     */
+    pulseDensity(multiplier) {
+      world.densityMul = multiplier;
+    },
+
+    /**
      * Per-frame easing of every continuous value.
      * @param {number} dt Wall-clock seconds
      */
@@ -194,6 +218,14 @@ export function createWorld() {
       world.palette.clear.lerp(target.clear, 1 - Math.exp(-rate * dt));
       world.palette.tint.lerp(target.tint, 1 - Math.exp(-rate * dt));
       world.palette.bloom = approach(world.palette.bloom, target.bloom, rate, dt);
+
+      if (world.hitchTimer > 0) {
+        world.hitchTimer -= dt;
+        if (world.hitchTimer <= 0) world.hitch = 1;
+      } else {
+        world.hitch = approach(world.hitch, 1, 9, dt);
+      }
+      world.densityMul = approach(world.densityMul, 1, 2.4, dt);
 
       world.glitch = approach(world.glitch, world.targetGlitch, 3.2, dt);
       world.flash = approach(world.flash, 0, 4.0, dt);
