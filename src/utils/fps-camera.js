@@ -57,31 +57,94 @@ export function setupFPSCamera(camera, domElement) {
   pitch = euler.x;
   yaw = euler.y;
 
-  // Request pointer lock on click
-  domElement.addEventListener('click', (event) => {
-    // Ignore clicks on UI elements
-    if (event.target.closest('a') || event.target.closest('button') || event.target.closest('.help-modal-content')) return;
-    
-    // Ignore if modal is open
-    const helpModal = document.getElementById('help-modal');
-    if (helpModal && !helpModal.classList.contains('hidden')) return;
-
-    if (!isLocked) {
-      domElement.requestPointerLock();
+  /**
+   * True while something is on screen that should swallow clicks.
+   *
+   * This used to test `contains('hidden')` while the markup actually carries
+   * `is-hidden`, so it read "a modal is open" on every single click and
+   * pointer lock was never requested at all. Checking a class name that does
+   * not exist fails silently in exactly the wrong direction, so both spellings
+   * are accepted here.
+   * @returns {boolean}
+   */
+  function uiIsBlocking(event) {
+    // event.target is not always an Element — a mouseup delivered straight to
+    // `document` has no closest(), and letting that throw would abort the
+    // handler before it ever reaches requestPointerLock().
+    const target = event.target;
+    if (target && typeof target.closest === 'function'
+      && target.closest('a, button, input, .terminal, .help-modal-content, .concept-bar, #touch-controls')) {
+      return true;
     }
+    const helpModal = document.getElementById('help-modal');
+    if (helpModal
+      && !helpModal.classList.contains('is-hidden')
+      && !helpModal.classList.contains('hidden')) return true;
+
+    const terminal = document.getElementById('terminal');
+    if (terminal && !terminal.classList.contains('is-hidden')) return true;
+
+    return false;
+  }
+
+  /* ---- looking ------------------------------------------------------------
+     Two ways in, because a trackpad user should not be forced through the
+     pointer-lock door:
+       click  -> pointer lock, mouse deltas drive the view continuously
+       drag   -> look while the button is held, no lock required
+     A press that never moves is a click; one that moves is a drag, and the
+     drag must not then also grab the lock on release.                        */
+
+  const DRAG_THRESHOLD = 3; // px before a press counts as a drag
+  let pressing = false;
+  let dragging = false;
+  let pressX = 0;
+  let pressY = 0;
+
+  domElement.addEventListener('mousedown', (event) => {
+    if (event.button !== 0 || isLocked || uiIsBlocking(event)) return;
+    pressing = true;
+    dragging = false;
+    pressX = event.clientX;
+    pressY = event.clientY;
+  });
+
+  document.addEventListener('mousemove', (event) => {
+    if (isLocked) {
+      simulateMouseMove(event.movementX || 0, event.movementY || 0);
+      return;
+    }
+
+    if (!pressing) return;
+
+    if (!dragging) {
+      if (Math.abs(event.clientX - pressX) < DRAG_THRESHOLD
+        && Math.abs(event.clientY - pressY) < DRAG_THRESHOLD) return;
+      dragging = true;
+      document.body.classList.add('is-dragging');
+    }
+
+    simulateMouseMove(event.clientX - pressX, event.clientY - pressY);
+    pressX = event.clientX;
+    pressY = event.clientY;
+  });
+
+  document.addEventListener('mouseup', (event) => {
+    if (!pressing) return;
+    pressing = false;
+    document.body.classList.remove('is-dragging');
+
+    // A clean click asks for the lock; a drag has already done the looking.
+    if (!dragging && !isLocked && !uiIsBlocking(event)) {
+      const request = domElement.requestPointerLock();
+      // Safari rejects rather than throwing; a failure just leaves drag-to-look.
+      if (request && typeof request.catch === 'function') request.catch(() => {});
+    }
+    dragging = false;
   });
 
   document.addEventListener('pointerlockchange', () => {
     isLocked = document.pointerLockElement === domElement;
-  });
-
-  document.addEventListener('mousemove', (event) => {
-    if (!isLocked) return;
-
-    const movementX = event.movementX || 0;
-    const movementY = event.movementY || 0;
-
-    simulateMouseMove(movementX, movementY);
   });
 
   document.addEventListener('keydown', (event) => {

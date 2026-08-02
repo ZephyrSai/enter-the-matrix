@@ -32,6 +32,14 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Drag-to-look must not select the HUD text it passes over. */
+body.is-dragging { cursor: grabbing; }
+body.is-dragging .hud,
+body.is-dragging .footer {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .is-hidden { display: none !important; }
 
 /* ==========================================================================
