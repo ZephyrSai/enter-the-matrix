@@ -94,6 +94,13 @@ export function setupFPSCamera(camera, domElement) {
     if (key === 'shift') keys.shift = true;
   });
 
+  // A key held while the window loses focus never reports its keyup, which
+  // would leave the camera drifting forever.
+  window.addEventListener('blur', () => {
+    keys.w = keys.a = keys.s = keys.d = false;
+    keys.space = keys.shift = false;
+  });
+
   document.addEventListener('keyup', (event) => {
     const key = event.key.toLowerCase();
     if (key === 'w') keys.w = false;
@@ -111,7 +118,11 @@ export function setupFPSCamera(camera, domElement) {
  * @param {THREE.Camera} camera The camera to move
  */
 export function updateFPSCamera(deltaTime, camera) {
-  if (!isLocked && !isMobileActive) return;
+  // Movement deliberately does NOT require pointer lock. Looking does, because
+  // there is no mouse delta without it, but a player who presses W before
+  // clicking anywhere — or who clicked a concept chip, which is a button and so
+  // never grabs the lock — should still fly. Refusing to move is indis-
+  // tinguishable from being broken.
 
   // Cap deltaTime to avoid massive jumps during lag spikes
   const dt = Math.min(deltaTime / 1000, 0.1);
@@ -149,6 +160,11 @@ export function updateFPSCamera(deltaTime, camera) {
     camera.translateY(direction.y * currentSpeed);
     camera.translateZ(direction.z * currentSpeed);
   }
+}
+
+/** @returns {boolean} whether the mouse currently drives the view */
+export function isPointerLocked() {
+  return isLocked;
 }
 
 export function simulateMouseMove(movementX, movementY) {

@@ -15,7 +15,7 @@ import { setupFPS, updateFPS } from './utils/fps.js';
 import { debug, toggleDebug } from './utils/debug.js';
 import { getAspect, onResize } from './utils/viewport.js';
 import { enableFrustumDebug, disableFrustumDebug, updateFrustumDebug } from './utils/debug-frustum.js';
-import { setupFPSCamera, updateFPSCamera } from './utils/fps-camera.js';
+import { setupFPSCamera, updateFPSCamera, isPointerLocked } from './utils/fps-camera.js';
 import { setupMobileControls } from './utils/mobile-controls.js';
 import './style.css';
 
@@ -107,15 +107,18 @@ const artifacts = setupArtifacts(scene, camera, world, { say: hud.say });
  * @param {string} key
  */
 function summon(key) {
+  // `force` matters here: the sector field keeps several artifacts alive at all
+  // times, and without it a populated neighbourhood silently refuses every
+  // button press — you get the chime and nothing else.
   if (key === 'cat') {
     // Déjà vu needs two sightings to mean anything, so it spawns a pair.
-    artifacts.spawn('cat');
-    setTimeout(() => artifacts.spawn('cat', { silent: true }), 2600);
+    artifacts.spawn('cat', { force: true });
+    setTimeout(() => artifacts.spawn('cat', { silent: true, force: true }), 2600);
   } else if (key === 'redpill' || key === 'bluepill') {
-    artifacts.spawn('redpill');
-    artifacts.spawn('bluepill');
+    artifacts.spawn('redpill', { force: true });
+    artifacts.spawn('bluepill', { force: true });
   } else {
-    artifacts.spawn(key);
+    artifacts.spawn(key, { force: true });
   }
   hud.flashConcept(key);
   score.hit('chime');
@@ -353,7 +356,7 @@ const commands = {
   residual: {
     desc: 'project a residual self image into the code',
     run: (a, io) => {
-      const made = artifacts.spawnResidual();
+      const made = artifacts.spawnResidual({ force: true });
       io.print(made ? 'Projecting residual self image...' : 'No clear space ahead. Move and retry.', made ? 'ok' : 'warn');
     }
   },
@@ -392,7 +395,7 @@ const commands = {
     run: (a, io) => {
       // The infection is the point, not the prop — fire it even if the world
       // is too crowded to place another silhouette.
-      const made = artifacts.spawn('agent');
+      const made = artifacts.spawn('agent', { force: true });
       if (made) made.encountered = true;
       world.emit('concept:agent', made);
       io.print('Agent detected in your sector.', 'err');
@@ -727,6 +730,9 @@ function updateWorld(dt) {
 /* LOOP                                                                       */
 /* ========================================================================== */
 
+const lockPrompt = document.getElementById('lock-prompt');
+let lockPromptState = null;
+
 let lastTime = performance.now();
 
 function animate(now) {
@@ -798,6 +804,12 @@ function animate(now) {
   post.crt.uBleed.value = 0.5 + (1 - world.timeScale) * 0.45;
 
   /* ---- interface --------------------------------------------------------- */
+  const locked = isPointerLocked();
+  if (locked !== lockPromptState) {
+    lockPromptState = locked;
+    lockPrompt.classList.toggle('is-hidden', locked);
+  }
+
   hud.update(dt, camera, {
     sector: sectors.label(),
     sectorKind: sectors.kind(),

@@ -286,6 +286,24 @@ html, body {
   100% { transform: translateX(0); }
 }
 
+/* ---- pointer-lock prompt ------------------------------------------------ */
+
+/* WASD works without the lock; the mouse does not. This says which. */
+.lock-prompt {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 42px);
+  transform: translateX(-50%);
+  font-size: 9.5px;
+  letter-spacing: 0.3em;
+  color: var(--green);
+  opacity: 0.5;
+  white-space: nowrap;
+  animation: alert-pulse 2.6s ease-in-out infinite;
+}
+
+body.is-touch .lock-prompt { display: none; }
+
 /* ---- concept rail ------------------------------------------------------- */
 
 .concept-bar {

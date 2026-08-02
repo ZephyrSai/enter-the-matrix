@@ -223,6 +223,29 @@ export function setupArtifacts(scene, camera, world, ui) {
   let residualBag = [];
 
   /**
+   * Artifacts the *player* is responsible for. Sector-owned ones are managed by
+   * the world and must not count against a summon, or a full neighbourhood
+   * silently refuses every button press.
+   * @returns {number}
+   */
+  function unmanagedCount() {
+    let n = 0;
+    for (const a of active) if (!a.managed) n++;
+    return n;
+  }
+
+  /**
+   * A position directly ahead, ignoring clearance. The last resort for an
+   * explicit request: the player asked for this, so it has to appear.
+   * @param {number} distance
+   * @returns {THREE.Vector3}
+   */
+  function placeAhead(distance = 72) {
+    _dir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    return camera.position.clone().addScaledVector(_dir, distance);
+  }
+
+  /**
    * Finds a clear position in front of the camera.
    * @param {number} minDist
    * @param {number} spread
@@ -263,11 +286,12 @@ export function setupArtifacts(scene, camera, world, ui) {
     if (!def) return null;
     // Sector-owned artifacts carry their own budget and lifetime, so they are
     // exempt from the ambient cap and from the timed cull below.
-    if (!opts.managed && active.length >= 6) return null;
+    if (!opts.managed && !opts.force && unmanagedCount() >= 6) return null;
 
     const position = opts.position
       || findSpawnPosition()
-      || findSpawnPosition(58, 0.7, 26);
+      || findSpawnPosition(58, 0.7, 26)
+      || (opts.force ? placeAhead() : null);
     if (!position) return null;
 
     const rain = setupImageRain(scene, { ...def.build(), fadeInDuration: 1.8, ...(opts.overrides || {}) });
@@ -300,9 +324,11 @@ export function setupArtifacts(scene, camera, world, ui) {
    * Spawns a photographic residual self image (the original image-rain feature).
    * @returns {Object|null}
    */
-  function spawnResidual() {
-    if (active.length >= 5) return null;
-    const position = findSpawnPosition(66, 0.85, 62);
+  function spawnResidual(opts = {}) {
+    if (!opts.force && unmanagedCount() >= 5) return null;
+    const position = findSpawnPosition(66, 0.85, 62)
+      || findSpawnPosition(70, 0.6, 30)
+      || (opts.force ? placeAhead(82) : null);
     if (!position) return null;
     return buildResidual(position, {});
   }
